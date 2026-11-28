@@ -548,10 +548,8 @@ gamescope -W 3840 -H 2160 -r 165 -f --hdr-enabled --adaptive-sync --mangoapp -- 
 The daemon is already running and the kernel parameter that unlocks tuning is set. Open LACT and:
 
 1. Set a fan curve. The stock curve keeps the fans off until the card is warm.
-2. Optionally lower the power limit or add a negative voltage offset. Lower the voltage in steps of 10 to 20 mV.
+2. Optionally lower the power limit or add a small negative voltage offset, then test stability in a demanding game before going further.
 3. Click Apply. The daemon saves the settings and restores them at every boot.
-
-Test each step for a few hours in the games you play. Too low a voltage hangs the GPU, and the hang can come late: with an offset of -80 mV and the memory clock at 2800 MHz, Final Fantasy XIV hung this card after 4 minutes in one session and after 23 in the next. With -40 mV and 2650 MHz it has held. "GPU hang" under the known issues shows what a hang looks like and how to get out of it.
 
 ## CPU undervolt
 
@@ -780,7 +778,6 @@ If the snapshot paths are detected wrongly, set `ROOT_SUBVOLUME_PATH` and `ROOT_
 | `ryzen-undervolt.service` fails after a kernel update | DKMS could not build ryzen_smu for the new kernel | Check `dkms status`. The system runs at stock voltage until the module builds again, so boot `linux-lts` or wait for the AUR package to catch up |
 | `ollama ps` says CPU and answers are slow | ROCm did not accept the GPU | Follow "ROCm is not utilizing my AMD GPU" on the [Arch wiki](https://wiki.archlinux.org/title/Ollama#ROCm_is_not_utilizing_my_AMD_GPU), or switch to `ollama-vulkan` |
 | A game assumes a controller although none is connected | A keyboard with analog switches announces a gamepad interface. Seen with the Glorious GMMK 3 HE in Path of Exile 2 | Hide that interface with the udev rule below |
-| A game freezes and Hyprland is left as an empty screen that does not react | The GPU hung and the driver reset it, which takes Xwayland and Hyprland down. Seen in Final Fantasy XIV with a LACT voltage offset of -80 mV | See "GPU hang" below |
 
 **Keyboard detected as a controller**
 
@@ -802,29 +799,6 @@ sudo udevadm control --reload
 ```
 
 Unplug the keyboard and plug it back in. `ls -l /dev/input/js*` must now show `c---------`. Quit Steam completely and start it again before trying the game.
-
-**GPU hang**
-
-The game freezes, and Hyprland is left as an empty screen whose reload button does nothing. After a reboot, the kernel log of the boot before shows whether the GPU hung:
-
-```bash
-journalctl -k -b -1 | grep -E 'ring .* timeout|Process .* thread|GPU reset'
-```
-
-Without a reboot in between, leave out `-b -1`. A hang prints these lines, with the game in the second one:
-
-```
-amdgpu 0000:0b:00.0: ring gfx_0.0.0 timeout, signaled seq=2340567, emitted seq=2340569
-amdgpu 0000:0b:00.0:  Process ffxiv_dx11.exe pid 78922 thread dxvk-submit pid 79051
-amdgpu 0000:0b:00.0: GPU reset begin!. Source:  1
-amdgpu 0000:0b:00.0: GPU reset succeeded, trying to resume
-amdgpu 0000:0b:00.0: VRAM is lost due to GPU reset!
-amdgpu 0000:0b:00.0: GPU reset(1) succeeded!
-```
-
-The reset loses everything in video memory, so Xwayland and Hyprland abort a few seconds later and do not come back. The kernel keeps running. Press `Ctrl+Alt+F3`, log in on the text console and run `sudo systemctl restart sddm` for a fresh login screen. This way out has not been tried on this machine yet; the reset button works if it fails.
-
-On this machine the hangs came with the LACT tuning at -80 mV and a memory clock of 2800 MHz, and stopped at -40 mV and 2650 MHz. To check whether tuning is the cause, set the voltage offset and the memory clock back to their defaults in LACT, click Apply, reboot and play again.
 
 **Deliberately left out**
 
