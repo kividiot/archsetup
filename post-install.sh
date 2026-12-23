@@ -487,6 +487,19 @@ present_mode
 EOF
         info "wrote $mangohud"
     fi
+
+    # ML4W's app menu (Walker) gets its list from Elephant, which sorts by name
+    # until something is typed. This puts the apps you use at the top instead.
+    local elephant_apps=$HOME/.config/elephant/desktopapplications.toml
+    if [[ ! -f $elephant_apps ]]; then
+        mkdir -p "$(dirname "$elephant_apps")"
+        cat >"$elephant_apps" <<'EOF'
+# Sort the app list by use, also before anything is typed.
+history = true
+history_when_empty = true
+EOF
+        info "wrote $elephant_apps"
+    fi
 }
 
 stage_shell() {

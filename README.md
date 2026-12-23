@@ -358,7 +358,7 @@ It asks for your sudo password once. Every stage can be run again, and single st
 | `ollama` | Ollama with the ROCm backend, the ROCm HIP runtime and `rocminfo`, service started. Creates and mounts `@ollama` if Phase 1 did not |
 | `undervolt` | ryzen_smu kernel module through DKMS, the `ryzen-undervolt` tool and a service that applies the Curve Optimizer offset at boot |
 | `maintenance` | Mirror refresh, package cache cleanup, monthly btrfs scrub, fwupd, arch-update |
-| `userconfig` | Hyprland display and gaming snippet, MangoHud config |
+| `userconfig` | Hyprland display and gaming snippet, MangoHud config, app menu sorted by use |
 | `shell` | zsh, oh-my-zsh with the plugins ML4W loads, powerlevel10k. The prompt and the login shell follow when it runs again in Phase 5 |
 | `summary` | Health checks and a list of any AUR package that failed |
 
@@ -431,7 +431,7 @@ Unlock and mount the top-level subvolume, move `@` aside, and snapshot the wante
 
 ## Phase 5: Desktop and rice
 
-The rice is a stock install of the ML4W dotfiles. Nothing is copied from another machine. The post-install script adds two things on top: the display and gaming snippet, and powerlevel10k as the zsh prompt.
+The rice is a stock install of the ML4W dotfiles. Nothing is copied from another machine. The post-install script adds three things on top: the display and gaming snippet, an app menu sorted by use, and powerlevel10k as the zsh prompt.
 
 **Install the dotfiles**
 
@@ -773,6 +773,7 @@ If the snapshot paths are detected wrongly, set `ROOT_SUBVOLUME_PATH` and `ROOT_
 | Brightness flicker in dark scenes while a game runs | VRR on an OLED panel with an unsteady frame rate | Cap the frame rate in MangoHud, or set `misc.vrr` to `0` for that session |
 | XIVLauncher says "No secrets provider is installed or configured" | No keyring is running, so it cannot save the password | `sudo pacman -S gnome-keyring`, then log out and in with your password. SDDM unlocks the keyring with it |
 | Links open in Firefox instead of Helium | Firefox is installed and no default browser is set | `xdg-mime default helium.desktop x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml` |
+| The app menu is sorted by name, not by use | Elephant, which builds the list for Walker, has not read `~/.config/elephant/desktopapplications.toml`. It can keep running through a logout | Run `bash post-install.sh userconfig` if the file is missing, then `ml4w-walker restart` |
 | Clicking links in kitty does nothing | kitty 0.50.0, the version Arch ships | Add an `open-actions.conf` that hands links to `xdg-open` |
 | The Limine menu is gone after a firmware update | The firmware dropped its boot entry | Nothing. The fallback loader boots, and `sudo limine-install` re-registers the entry |
 | `mkinitcpio -P` asks about Limine | The Limine tooling wraps it | Answer yes, or use `sudo limine-update` |
