@@ -351,10 +351,10 @@ It asks for your sudo password once. Every stage can be run again, and single st
 | `paru` | Builds the AUR helper |
 | `limine` | Installs limine-mkinitcpio-hook and limine-snapper-sync, adds the overlay hook, registers the UEFI entry, generates the permanent "Arch Linux" boot entries |
 | `graphics` | Mesa and RADV in 64 and 32 bit, LACT |
-| `desktop` | Hyprland, portals, SDDM, kitty, fonts |
+| `desktop` | Hyprland, portals, SDDM, gnome-keyring for saved passwords, kitty, fonts |
 | `audio` | PipeWire stack, LDAC, HeadsetControl |
 | `gaming` | Steam, Lutris, gamescope, MangoHud, gamemode, umu-launcher, Wine, protontricks, ProtonPlus, XIVLauncher-RB |
-| `apps` | Discord, Neovim and its helpers, Helium, Snapmaker Orca, OrcaSlicer |
+| `apps` | Discord, Neovim and its helpers, Helium as the default browser, Snapmaker Orca, OrcaSlicer |
 | `ollama` | Ollama with the ROCm backend, the ROCm HIP runtime and `rocminfo`, service started. Creates and mounts `@ollama` if Phase 1 did not |
 | `undervolt` | ryzen_smu kernel module through DKMS, the `ryzen-undervolt` tool and a service that applies the Curve Optimizer offset at boot |
 | `maintenance` | Mirror refresh, package cache cleanup, monthly btrfs scrub, fwupd, arch-update |
@@ -771,6 +771,8 @@ If the snapshot paths are detected wrongly, set `ROOT_SUBVOLUME_PATH` and `ROOT_
 | --- | --- | --- |
 | Desktop stays very bright after leaving a fullscreen HDR game | Reported with `bitdepth = 10` on the [Hyprland forum](https://forum.hypr.land/t/when-i-launch-a-full-screen-hdr-app-mpv-for-example-while-i-have-bitdepth-10-hyprland-doesnt-revert-back-to-sdr-when-app-is-exited-or-full-screen-is-exited-leaving-an-insanely-bright-display/1454) | Remove the `bitdepth` line and run `hyprctl reload` |
 | Brightness flicker in dark scenes while a game runs | VRR on an OLED panel with an unsteady frame rate | Cap the frame rate in MangoHud, or set `misc.vrr` to `0` for that session |
+| XIVLauncher says "No secrets provider is installed or configured" | No keyring is running, so it cannot save the password | `sudo pacman -S gnome-keyring`, then log out and in with your password. SDDM unlocks the keyring with it |
+| Links open in Firefox instead of Helium | Firefox is installed and no default browser is set | `xdg-mime default helium.desktop x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml` |
 | Clicking links in kitty does nothing | kitty 0.50.0, the version Arch ships | Add an `open-actions.conf` that hands links to `xdg-open` |
 | The Limine menu is gone after a firmware update | The firmware dropped its boot entry | Nothing. The fallback loader boots, and `sudo limine-install` re-registers the entry |
 | `mkinitcpio -P` asks about Limine | The Limine tooling wraps it | Answer yes, or use `sudo limine-update` |

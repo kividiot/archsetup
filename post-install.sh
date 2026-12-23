@@ -250,9 +250,11 @@ stage_graphics() {
 stage_desktop() {
     # The minimum for a working Hyprland login. The ML4W installer (runbook,
     # "Rice") adds its own dependencies on top.
+    # gnome-keyring stores passwords for apps such as XIVLauncher. SDDM's PAM
+    # files already start it and unlock it with the login password.
     pac hyprland xdg-desktop-portal-hyprland xdg-desktop-portal-gtk \
         hyprpolkitagent hyprlock hypridle xorg-xwayland \
-        qt5-wayland qt6-wayland sddm kitty wl-clipboard xdg-user-dirs \
+        qt5-wayland qt6-wayland sddm gnome-keyring kitty wl-clipboard xdg-user-dirs \
         noto-fonts noto-fonts-emoji ttf-jetbrains-mono-nerd ttf-liberation
     xdg-user-dirs-update
     # Enabled, not started: starting a display manager mid-script helps nobody.
@@ -285,6 +287,12 @@ stage_apps() {
     pac discord neovim ripgrep fd nodejs npm unzip tree-sitter-cli lazygit \
         fastfetch btop wget jq rsync fuse2
     aur helium-browser-bin snapmaker-orca-appimage orca-slicer-bin
+
+    # Without this, links open in Firefox once that is installed.
+    if [[ -f /usr/share/applications/helium.desktop ]]; then
+        xdg-mime default helium.desktop x-scheme-handler/http x-scheme-handler/https \
+            text/html application/xhtml+xml
+    fi
 }
 
 stage_ollama() {
