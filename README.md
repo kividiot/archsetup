@@ -3,8 +3,8 @@
 Runbook and post-install script for a gaming desktop on vanilla Arch Linux.
 
 - **Hardware:** Ryzen 7 5700X3D, 32 GB DDR4 3200 CL14, Radeon RX 9070 XT, 250 GB and 2 TB NVMe, 4K 165 Hz OLED
-- **Checked against the Arch repositories and the AUR on:** 2026-11-19
-- **Status:** installed on this hardware on 2026-11-19; the post-install script ran to the end unchanged. See [Checks and known gotchas](#checks-and-known-gotchas).
+- **Compared with the installed system on:** 2026-12-23
+- **Status:** installed on this hardware on 2026-11-19, and the post-install script ran to the end. Later additions have not been through a full install: the `kernel` stage, the extra apps and [the reinstall path](#reinstall-the-system-keep-the-data). See [Checks and known gotchas](#checks-and-known-gotchas).
 
 ## What you are building
 
@@ -13,19 +13,19 @@ Vanilla Arch with the system on the 250 GB NVMe and home, games and Ollama model
 | Area | Choice | Reason |
 | --- | --- | --- |
 | Install method | Manual commands, pasted over SSH into the live ISO | Every step is visible and repeatable |
-| Drives | System on the 250 GB NVMe, home, games and Ollama models on the 2 TB NVMe | A reinstall of the system never touches the data drive, and all of the 2 TB goes to home and games |
+| Drives | System on the 250 GB NVMe, home, games and Ollama models on the 2 TB NVMe | The system can be [reinstalled without touching the data](#reinstall-the-system-keep-the-data), and all of the 2 TB goes to home and games |
 | Partitions | 250 GB: 4 GiB EFI partition at `/boot`, rest is one LUKS2 container. 2 TB: one LUKS2 container | Kernels sit on the EFI partition, so each snapshot keeps its own bootable kernel copy |
 | Unlock | One passphrase at boot. It opens the system drive, and a key file stored there opens the data drive | Nothing depends on TPM or Secure Boot state |
 | Filesystem | btrfs with zstd compression on both drives. Subvolumes for root, snapshots, logs and package cache on the system drive, for home and Ollama models on the data drive | Root snapshots stay small and never roll back your home or game libraries |
 | Snapshots | snapper + snap-pac + limine-snapper-sync | A snapshot before and after every pacman transaction, each one bootable |
 | Bootloader | Limine | The only bootloader with maintained snapper boot-entry sync for an unencrypted `/boot` |
-| Kernel | `linux`, with `linux-lts` installed as fallback | Newest amdgpu code for the 9070 XT, plus a second kernel when an update misbehaves |
+| Kernel | `linux-zen`, with `linux-lts` as fallback | Current amdgpu code for the 9070 XT, plus an older kernel when an update misbehaves. Plain `linux` comes with the base install and stays as a spare |
 | Desktop | Hyprland with a stock install of the ML4W dotfiles | A complete, maintained rice with its own installer and updater |
 | Shell | zsh with oh-my-zsh and the powerlevel10k prompt | ML4W's own zsh config, with its oh-my-posh prompt swapped for powerlevel10k |
 | Terminal | kitty | ML4W's default terminal. ML4W ships its config and colours it from the wallpaper |
-| Local LLMs | Ollama with the ROCm backend | Runs models on the 9070 XT. Arch's ROCm 10.1 carries kernels for the card |
+| Local LLMs | Ollama with the ROCm backend | Runs models on the 9070 XT. Arch's ROCm carries kernels for the card |
 | CPU tuning | Curve Optimizer offset of -5 on all cores, through ryzen_smu | A mild undervolt, applied at boot and changed in one config file |
-| Updates | paru for repos and AUR, arch-update for the tray notifier | One command, news shown before upgrading |
+| Updates | paru for repos and AUR, started from ML4W's bar. arch-update for notifications and cleanup | One click for the upgrade, one command that also shows Arch news and handles leftovers |
 
 The base install is pasted from this runbook, block by block. Everything after first boot is in [`post-install.sh`](post-install.sh), which is safe to run again.
 
@@ -42,7 +42,7 @@ Do the install over SSH from the laptop, so every block in this runbook can be p
 
 **Cable**
 
-Use DisplayPort for 4K at 165 Hz. HDMI 2.1 high-bandwidth support for amdgpu was only posted as patches in May 2026 ([GamingOnLinux](https://www.gamingonlinux.com/2026/05/further-expanded-amd-hdmi-2-1-support-is-coming-to-linux-now-with-frl-and-dsc/)). It is reported to stay off by default before Linux 7.4, and Arch ships 7.3.4 today.
+Use DisplayPort for 4K at 165 Hz. HDMI 2.1 high-bandwidth support for amdgpu was only posted as patches in May 2026 ([GamingOnLinux](https://www.gamingonlinux.com/2026/05/further-expanded-amd-hdmi-2-1-support-is-coming-to-linux-now-with-frl-and-dsc/)). It is reported to stay off by default before Linux 7.4.
 
 **Install media (on the laptop)**
 
@@ -84,7 +84,7 @@ lsblk -d -o NAME,SIZE,MODEL               # both NVMe drives must show up
 
 ## Phase 1: Disks
 
-This phase wipes both NVMe drives. The 250 GB drive gets the EFI partition and the encrypted system, the 2 TB drive gets an encrypted btrfs for home, games and Ollama models. Everything ends up mounted under `/mnt`. Check the two disk variables twice, because the wipe is not reversible.
+**This phase wipes both NVMe drives, including home and games.** To reinstall the system and keep them, follow [Reinstall the system, keep the data](#reinstall-the-system-keep-the-data) instead. The 250 GB drive gets the EFI partition and the encrypted system, the 2 TB drive gets an encrypted btrfs for home, games and Ollama models. Everything ends up mounted under `/mnt`. Check the two disk variables twice, because the wipe is not reversible.
 
 **Pick the drives**
 
@@ -350,11 +350,12 @@ It asks for your sudo password once. Every stage can be run again, and single st
 | `snapper` | Root config with a snapshot pair around every pacman transaction, home config with an hourly timeline, and excluded subvolumes for `~/.cache`, Steam, `~/.local/share/dev.goats.xivlauncher` and `~/Games` |
 | `paru` | Builds the AUR helper |
 | `limine` | Installs limine-mkinitcpio-hook and limine-snapper-sync, adds the overlay hook, registers the UEFI entry, generates the permanent "Arch Linux" boot entries |
+| `kernel` | linux-zen with its headers, first in the boot menu |
 | `graphics` | Mesa and RADV in 64 and 32 bit, LACT |
 | `desktop` | Hyprland, portals, SDDM, gnome-keyring for saved passwords, kitty, fonts |
 | `audio` | PipeWire stack, LDAC, HeadsetControl |
 | `gaming` | Steam, Lutris, gamescope, MangoHud, gamemode, umu-launcher, Wine, protontricks, ProtonPlus, XIVLauncher-RB |
-| `apps` | Discord, Neovim and its helpers, Helium as the default browser, Snapmaker Orca, OrcaSlicer |
+| `apps` | Discord, Spotify, Neovim and its helpers, Helium as the default browser, GIMP, Snapmaker Orca, OrcaSlicer, Claude Code, GitHub CLI, nmap |
 | `ollama` | Ollama with the ROCm backend, the ROCm HIP runtime and `rocminfo`, service started. Creates and mounts `@ollama` if Phase 1 did not |
 | `undervolt` | ryzen_smu kernel module through DKMS, the `ryzen-undervolt` tool and a service that applies the Curve Optimizer offset at boot |
 | `maintenance` | Mirror refresh, package cache cleanup, monthly btrfs scrub, fwupd, arch-update |
@@ -364,7 +365,7 @@ It asks for your sudo password once. Every stage can be run again, and single st
 
 **What to expect while it runs**
 
-- Eleven packages come from the AUR: paru-bin, limine-mkinitcpio-hook, limine-snapper-sync, protonplus, xivlauncher-rb, game-devices-udev, helium-browser-bin, snapmaker-orca-appimage, orca-slicer-bin, ryzen_smu-dkms-git and arch-update.
+- Thirteen packages come from the AUR: paru-bin, limine-mkinitcpio-hook, limine-snapper-sync, protonplus, xivlauncher-rb, game-devices-udev, helium-browser-bin, snapmaker-orca-appimage, orca-slicer-bin, claude-code, spotify, ryzen_smu-dkms-git and arch-update.
 - paru shows each AUR build file for review. Press `q` to leave the pager, then confirm. Set `AUR_NOREVIEW=1` in front of the command to skip all of that.
 - The two Limine packages compile a native binary with GraalVM, and xivlauncher-rb builds with the .NET SDK. Each takes a few minutes.
 - A failed AUR package does not stop the run, except the two Limine ones. The summary lists what to retry.
@@ -373,7 +374,7 @@ When it finishes, reboot and pick the new "Arch Linux" entry in the Limine menu.
 
 ## Phase 4: Snapshots and rollback
 
-After the reboot the "Arch Linux" entry holds both kernels and a Snapshots submenu. Check it, then drop the bootstrap entries.
+After the reboot the "Arch Linux" entry holds the three kernels, linux-zen first, and a Snapshots submenu. Check it, then drop the bootstrap entries.
 
 **Remove the bootstrap entries**
 
@@ -448,9 +449,20 @@ It installs git, make, curl and jq, places the ML4W Dotfiles Installer in `~/.lo
 The post-install script wrote them to `~/.config/gaming/hyprland.lua`, outside the directory ML4W manages. Load that file from ML4W's custom hook, and protect the hook from installer updates.
 
 ```bash
-echo 'dofile(os.getenv("HOME") .. "/.config/gaming/hyprland.lua")' >> ~/.config/hypr/custom.lua
+add_line() { grep -qxF -- "$1" "$2" 2>/dev/null || echo "$1" >> "$2"; }
 mkdir -p ~/.config/ml4w-dotfiles-installer/com.ml4w.dotfiles.stable
-echo '.config/hypr/custom.lua' >> ~/.config/ml4w-dotfiles-installer/com.ml4w.dotfiles.stable/blacklist
+add_line 'dofile(os.getenv("HOME") .. "/.config/gaming/hyprland.lua")' ~/.config/hypr/custom.lua
+add_line '.config/hypr/custom.lua' ~/.config/ml4w-dotfiles-installer/com.ml4w.dotfiles.stable/blacklist
+```
+
+Both lines are added only if they are missing, so the block can be pasted again.
+
+**Use Helium for ML4W's browser shortcut**
+
+The script makes Helium the default for links. ML4W's Super + B and its bar button have a setting of their own:
+
+```bash
+echo helium-browser > ~/.config/ml4w/settings/browser.sh
 ```
 
 **Switch to zsh with powerlevel10k**
@@ -492,6 +504,35 @@ p10k configure
 
 The wizard saves your choices in `~/.p10k.zsh`. Run it again whenever you want a different look.
 
+**Close down SSH and turn on a firewall**
+
+The install leaves sshd running and open to password logins from the whole local network. Once the laptop is no longer needed, turn it off:
+
+```bash
+sudo systemctl disable --now sshd
+```
+
+To keep it instead, allow keys only. Run `ssh-copy-id <user>@<desktop-ip>` on the laptop first and check that it logs in without a password, then on the desktop:
+
+```bash
+echo 'PasswordAuthentication no' | sudo tee /etc/ssh/sshd_config.d/10-keys-only.conf
+sudo sshd -t && sudo systemctl restart sshd
+```
+
+The script does not set up a firewall. ufw blocks everything incoming unless you allow it:
+
+```bash
+sudo pacman -S ufw
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+sudo ufw allow ssh          # only if you kept sshd
+sudo systemctl enable --now ufw
+sudo ufw enable
+sudo ufw status verbose
+```
+
+Steam Remote Play and game transfers from other computers at home need their own `ufw allow` rules.
+
 **OLED care**
 
 - Let hypridle turn the panel off after a few minutes. ML4W ships a hypridle config that does this.
@@ -500,7 +541,7 @@ The wizard saves your choices in `~/.p10k.zsh`. Run it again whenever you want a
 
 ## Display and GPU
 
-The 9070 XT needs no vendor driver: Mesa 26.2 with RADV is the whole stack. What is left is telling Hyprland about the panel and setting a fan curve.
+The 9070 XT needs no vendor driver: Mesa with RADV is the whole stack. What is left is telling Hyprland about the panel and setting a fan curve.
 
 **Check the driver**
 
@@ -517,7 +558,7 @@ Edit `~/.config/gaming/hyprland.lua`, set `output` to the name `hyprctl monitors
 | Setting | Value | Reason |
 | --- | --- | --- |
 | `mode` | `3840x2160@165` | Native resolution and refresh rate |
-| `scale` | `1.5` | Gives a 2560x1440 logical desktop. Use `1.25` or `1.333333` for more space |
+| `scale` | `1.5` | Gives a 2560x1440 logical desktop. Use `1.25` or `1.333333` for more space, or `1` for all of it, which is what this machine runs |
 | `bitdepth` | `10` | Needed for wide gamut and HDR output |
 | `cm` | `auto` | Wide gamut on the desktop when the panel supports it |
 | `misc.vrr` | `2` | VRR in fullscreen only. Desktop VRR makes OLED panels flicker when the frame rate jumps around |
@@ -525,11 +566,11 @@ Edit `~/.config/gaming/hyprland.lua`, set `output` to the name `hyprctl monitors
 | `xwayland.force_zero_scaling` | `true` | XWayland games render at native 4K instead of being upscaled from 1440p |
 | `general.allow_tearing` | `true` | Master switch only. Nothing tears until a game gets an `immediate` window rule |
 
-Steam itself runs through XWayland and looks tiny with zero scaling. Start it with `steam -forcedesktopscaling 1.5`, or turn on interface scaling in its settings.
+With a scale above 1, Steam looks tiny, because it runs through XWayland with zero scaling. Start it with `steam -forcedesktopscaling 1.5`, or turn on interface scaling in its settings.
 
 **HDR**
 
-Hyprland 0.57 switches the monitor to HDR by itself when a fullscreen window presents HDR content. That is `render.cm_auto_hdr`, on by default ([Hyprland wiki](https://wiki.hypr.land/0.57.0/configuring/core/config-options/)). The desktop stays in SDR.
+Hyprland switches the monitor to HDR by itself when a fullscreen window presents HDR content. That is `render.cm_auto_hdr`, on by default ([Hyprland wiki](https://wiki.hypr.land/0.57.0/configuring/core/config-options/)). The desktop stays in SDR.
 
 Because the desktop is SDR, a game does not see an HDR monitor and never asks for it. GE-Proton documents the fix for exactly this Hyprland case: force HDR per game in the Steam launch options ([GE-Proton README](https://github.com/GloriousEggroll/proton-ge-custom#enable-hdr)).
 
@@ -559,7 +600,7 @@ The `undervolt` stage sets a Curve Optimizer offset of -5 on all eight cores. A 
 
 | Piece | Job |
 | --- | --- |
-| `ryzen_smu-dkms-git` (AUR) | Kernel module that gives root access to the CPU's SMU. DKMS rebuilds it for `linux` and `linux-lts` on every kernel update |
+| `ryzen_smu-dkms-git` (AUR) | Kernel module that gives root access to the CPU's SMU. DKMS rebuilds it for every installed kernel on each kernel update |
 | `/usr/local/bin/ryzen-undervolt` | Small tool from this repository that sets and reads the offset. It refuses any CPU that is not a Ryzen 5000 desktop chip |
 | `/etc/ryzen-undervolt.conf` | The setting: `OFFSET=-5` |
 | `ryzen-undervolt.service` | Applies the setting at boot and again after resume from sleep |
@@ -575,7 +616,7 @@ sudoedit /etc/ryzen-undervolt.conf    # keep it: OFFSET=-10
 sudo systemctl restart ryzen-undervolt.service
 ```
 
-The range is -30 to 0, and one count is roughly 3 to 5 mV. Go down in steps of 5 with `set`, live with each step for a while including idle time, and write a value to the config file only once it has proven stable. `OFFSET=0` runs stock voltage.
+The range is -30 to 0, and one count is roughly 3 to 5 mV. Go down in steps of 5 with `set`, live with each step for a while including idle time, and write a value to the config file only once it has proven stable. `OFFSET=0` runs stock voltage. This machine runs at -10.
 
 **If a saved value makes the system unstable**
 
@@ -629,28 +670,47 @@ Games with kernel-level anti-cheat that the publisher has not enabled for Linux 
 
 ## Apps
 
-Every app on the list has a package, and the post-install script installs all of them. Versions are as of the date at the top.
+The post-install script installs every app on the list except WowUp.
 
-| App | Package | Source | Version | Note |
-| --- | --- | --- | --- | --- |
-| Helium | `helium-browser-bin` | AUR | 0.22.1.1 | Prebuilt upstream binary |
-| Steam | `steam` | multilib | 1.0.0.87 | |
-| Lutris | `lutris` | extra | 0.5.22 | |
-| Discord | `discord` | extra | 1.0.170 | If screen sharing misbehaves on Hyprland, `vesktop-bin` from the AUR is the usual alternative |
-| Snapmaker Orca | `snapmaker-orca-appimage` | AUR | 2.4.1 | Snapmaker's AppImage, repackaged |
-| OrcaSlicer | `orca-slicer-bin` | AUR | 2.5.1 | Prebuilt upstream binary |
-| Neovim | `neovim` | extra | 0.12.6 | Installed with ripgrep, fd, node, npm, tree-sitter-cli, unzip and lazygit for plugins and LSP servers |
-| XIVLauncher-RB | `xivlauncher-rb` | AUR | 1.4.0.12 | Built from source |
-| LACT | `lact` | extra | 0.10.1 | |
-| Wine | `wine-staging` | extra | 11.22 | |
-| kitty | `kitty` | extra | 0.50.0 | The terminal. Installed by the `desktop` stage and set as ML4W's default |
-| Ollama | `ollama-rocm` | extra | 0.40.16 | Installed with `rocm-hip-runtime` and `rocminfo`, ROCm 10.1 |
+| App | Package | Source | Note |
+| --- | --- | --- | --- |
+| Helium | `helium-browser-bin` | AUR | Prebuilt upstream binary |
+| Steam | `steam` | multilib | |
+| Lutris | `lutris` | extra | |
+| Discord | `discord` | extra | If screen sharing misbehaves on Hyprland, `vesktop-bin` from the AUR is the usual alternative |
+| Snapmaker Orca | `snapmaker-orca-appimage` | AUR | Snapmaker's AppImage, repackaged |
+| OrcaSlicer | `orca-slicer-bin` | AUR | Prebuilt upstream binary |
+| Neovim | `neovim` | extra | Installed with ripgrep, fd, node, npm, tree-sitter-cli, unzip and lazygit for plugins and LSP servers |
+| XIVLauncher-RB | `xivlauncher-rb` | AUR | Built from source |
+| LACT | `lact` | extra | |
+| Wine | `wine-staging` | extra | |
+| kitty | `kitty` | extra | The terminal. Installed by the `desktop` stage and set as ML4W's default |
+| Ollama | `ollama-rocm` | extra | Installed with `rocm-hip-runtime` and `rocminfo` |
+| Spotify | `spotify` | AUR | Signed by Spotify. The script imports the signing key |
+| GIMP | `gimp` | extra | |
+| Claude Code | `claude-code` | AUR | |
+| GitHub CLI | `github-cli` | extra | The command is `gh` |
+| nmap | `nmap` | extra | |
+| WowUp | none | [GitHub releases](https://github.com/WowUp/WowUp/releases/latest) | World of Warcraft addons. The one app the script does not install, see below |
+
+**WowUp**
+
+Download the AppImage from the link above and start it. It updates itself, and `fuse2`, which AppImages need, is already installed.
+
+```bash
+chmod +x ~/Downloads/WowUp-*.AppImage
+~/Downloads/WowUp-*.AppImage
+```
+
+The AUR package `wowup-bin` was behind the current release when this was written.
+
+**Slicers**
 
 The two slicers are separate packages from different upstreams and should install side by side. If pacman reports a file conflict between them, keep Snapmaker Orca from the AUR and take OrcaSlicer from Flathub instead.
 
 **Local models with Ollama**
 
-`ollama-rocm` runs models on the 9070 XT through ROCm. Arch's ROCm 10.1 ships kernels for the card's `gfx1201` target, so the `HSA_OVERRIDE_GFX_VERSION` workaround for unsupported cards should not be needed. The `ollama` stage starts `ollama.service`; check the GPU path once:
+`ollama-rocm` runs models on the 9070 XT through ROCm. Arch's ROCm ships kernels for the card's `gfx1201` target, so the `HSA_OVERRIDE_GFX_VERSION` workaround for unsupported cards should not be needed. The `ollama` stage starts `ollama.service`; check the GPU path once:
 
 ```bash
 /opt/rocm/bin/rocminfo | grep amdhsa     # must name gfx1201
@@ -677,7 +737,7 @@ Other Maxwell owners report rattling on the surround profile and volume jumps wh
 
 **Headset controls from Linux**
 
-HeadsetControl 4.2.0 lists both the Maxwell and the Maxwell 2 with battery, sidetone, auto-off timer, chat mix, voice prompts and EQ preset support ([HeadsetControl README](https://github.com/Sapd/HeadsetControl#supported-headsets)). The post-install script installs it with its udev rules, so it works without sudo.
+HeadsetControl lists both the Maxwell and the Maxwell 2 with battery, sidetone, auto-off timer, chat mix, voice prompts and EQ preset support ([HeadsetControl README](https://github.com/Sapd/HeadsetControl#supported-headsets)). The post-install script installs it with its udev rules, so it works without sudo.
 
 ```bash
 headsetcontrol --capabilities     # what your dongle supports
@@ -694,17 +754,19 @@ Pair in blueman. LDAC is installed, and the codec is selected as a profile in pa
 
 ## Updates and maintenance
 
-Updating is one click on the arch-update tray icon, and every update is wrapped in a bootable snapshot.
+Updating is one click on the update icon in ML4W's bar, and every update is wrapped in a bootable snapshot.
 
-**Turn on the tray icon**
+**From the bar**
 
-Run this once inside the Hyprland session:
+The icon only shows when updates are waiting. Clicking it opens a terminal that asks first and then runs `paru -Syu`.
+
+**The thorough way**
 
 ```bash
-arch-update --tray --enable
+arch-update
 ```
 
-The icon changes when updates are pending. Clicking it shows new Arch news first, then upgrades repo and AUR packages through paru, offers to merge `.pacnew` files, removes orphans and says whether a reboot is needed ([arch-update README](https://github.com/Antiz96/arch-update)).
+This shows new Arch news first, then upgrades repo and AUR packages through paru, offers to merge `.pacnew` files, offers to remove orphans and says whether a reboot is needed ([arch-update README](https://github.com/Antiz96/arch-update)). Run it now and then, because the icon does none of the extra steps. arch-update has a tray icon of its own, `arch-update --tray --enable`, which is not needed next to ML4W's.
 
 **By hand**
 
@@ -725,12 +787,12 @@ for repo in ~/.oh-my-zsh/custom/{plugins,themes}/*/.git; do git -C "${repo%/.git
 
 | Timer | Interval | Job |
 | --- | --- | --- |
-| `arch-update.timer` | At boot, then every 6 hours | Checks for updates, never installs |
+| `arch-update.timer` | At boot, then every 6 hours | Checks for updates and sends a notification, never installs |
 | `ryzen-undervolt.service` | At boot and after resume | Applies the Curve Optimizer offset |
 | snap-pac | Every pacman transaction | Root snapshot before and after |
 | `limine-snapper-sync.service` | On every new snapshot | Makes it bootable |
 | `snapper-timeline.timer` | Hourly | Home snapshot |
-| `snapper-cleanup.timer` | Daily | Prunes snapshots to the limits in Phase 4 |
+| `snapper-cleanup.timer` | Hourly | Prunes snapshots to the limits in Phase 4 |
 | `reflector.timer` | Weekly | Refreshes the mirror list |
 | `paccache.timer` | Weekly | Trims the package cache to three versions |
 | `fstrim.timer` | Weekly | TRIM through the encryption layer |
@@ -745,9 +807,94 @@ for repo in ~/.oh-my-zsh/custom/{plugins,themes}/*/.git; do git -C "${repo%/.git
 
 Boot the pre-update snapshot from the Limine menu and follow "Roll back a bad update" in Phase 4. If only the newest kernel is at fault, pick the `linux-lts` entry instead and wait for the fix.
 
+## Reinstall the system, keep the data
+
+This replaces Phase 1 when the 2 TB drive already holds your home, games and models. Only the 250 GB drive is wiped. **This path has not been tried on the hardware yet, so have a copy of anything irreplaceable somewhere else first.**
+
+You need the passphrase of the data drive. The key file that normally opens it is on the system drive and disappears with it.
+
+**Save what lives on the system drive**
+
+If the old system still starts, copy its settings into your home:
+
+```bash
+mkdir -p ~/old-system
+sudo cp -a /etc/ryzen-undervolt.conf /etc/lact /etc/udev/rules.d /etc/NetworkManager/system-connections ~/old-system/
+pacman -Qqe > ~/old-system/packages.txt
+```
+
+**Open the data drive first**
+
+Boot the ISO as in [Before you start](#before-you-start). Then, in the SSH session's `bash`:
+
+```bash
+lsblk -d -o NAME,SIZE,MODEL,SERIAL
+OS_DISK=/dev/nvme0n1       # the 250 GB drive, it gets wiped
+DATA=/dev/disk/by-partlabel/cryptdata
+
+# Must print OK.
+case "$(readlink -f "$DATA")" in
+  "$OS_DISK"*) echo "STOP: OS_DISK is the data drive" ;;
+  /dev/nvme*)  echo OK ;;
+  *)           echo "STOP: data drive not found" ;;
+esac
+
+cryptsetup open "$DATA" cryptdata
+mount --mkdir -o ro,subvol=@home /dev/mapper/cryptdata /tmp/home
+ls /tmp/home
+umount /tmp/home
+```
+
+Do not go on unless the check printed `OK`, the passphrase was accepted and `ls` showed your user's folder.
+
+**Wipe and set up the system drive only**
+
+```bash
+ESP=${OS_DISK}p1
+ROOT=${OS_DISK}p2
+
+blkdiscard -f "$OS_DISK"
+sgdisk --zap-all "$OS_DISK"
+sgdisk -n1:0:+4G -t1:ef00 -c1:EFI       "$OS_DISK"
+sgdisk -n2:0:0   -t2:8309 -c2:cryptroot "$OS_DISK"
+partprobe "$OS_DISK"
+
+cryptsetup luksFormat --type luks2 --label cryptroot "$ROOT"
+cryptsetup open --allow-discards --perf-no_read_workqueue --perf-no_write_workqueue --persistent "$ROOT" cryptroot
+
+mkfs.fat -F32 -n EFI "$ESP"
+mkfs.btrfs -L arch /dev/mapper/cryptroot
+mount /dev/mapper/cryptroot /mnt
+for sv in @ @snapshots @log @pkg; do btrfs subvolume create /mnt/$sv; done
+umount /mnt
+```
+
+**Continue with the normal install**
+
+1. Run the **Mount** block at the end of Phase 1. It mounts the existing `@home` and `@ollama`.
+2. Do Phase 2 as written, with the same user name as before. `useradd` warns that the home directory exists and leaves it alone.
+3. Do Phase 3. `~/archsetup` is already there, so run `git pull` in it instead of cloning. The script keeps the old home snapshots and gives the Ollama models to the new `ollama` user.
+4. Do Phase 4 as written.
+5. Take a home snapshot with `snapper -c home create --description "before ML4W"`, then do Phase 5. The ML4W installer has to run again because its packages were on the system drive, and it may reset some of your desktop settings. The snapshot has the old files.
+6. Put back what you need from `~/old-system`.
+
+**Remove the old key from the data drive**
+
+Phase 2 added a new key file, and the old one still has a slot. Once the new system has started without trouble:
+
+```bash
+DATA=/dev/disk/by-partlabel/cryptdata
+sudo cryptsetup open --test-passphrase -v "$DATA"                                                    # type the passphrase, note its slot
+sudo cryptsetup open --test-passphrase -v --key-file /etc/cryptsetup-keys.d/cryptdata.key "$DATA"    # note the slot of the new key
+sudo cryptsetup luksDump "$DATA" | sed -n '/^Keyslots:/,/^Tokens:/p' | grep -E '^ +[0-9]+: '         # every slot in use
+sudo cryptsetup luksKillSlot "$DATA" <old-slot>                                                      # the one that is neither
+```
+
+Take a new header backup of both drives afterwards, as at the end of Phase 2, and throw the old ones away.
+
 ## Checks and known gotchas
 
-The install ran on the hardware on 2026-11-19. These are the points to confirm along the way, followed by the issues that could come up.
+These are the points to confirm along the way, followed by the issues that could come up.
 
 **Confirm on the day**
 
@@ -760,7 +907,8 @@ The install ran on the hardware on 2026-11-19. These are the points to confirm a
 - [ ] `headsetcontrol -b` answers without sudo.
 - [ ] A new kitty window opens zsh with the powerlevel10k prompt and no error lines above it.
 - [ ] `ollama ps` says `100% GPU` while a model is loaded.
-- [ ] `sudo ryzen-undervolt show` prints -5 for all eight cores, also after a reboot.
+- [ ] `sudo ryzen-undervolt show` prints the offset from `/etc/ryzen-undervolt.conf` for all eight cores, also after a reboot.
+- [ ] `uname -r` ends in `-zen`.
 - [ ] Both slicers start.
 
 If the snapshot paths are detected wrongly, set `ROOT_SUBVOLUME_PATH` and `ROOT_SNAPSHOTS_PATH` in `/etc/default/limine` and run `sudo limine-update`.
@@ -774,7 +922,8 @@ If the snapshot paths are detected wrongly, set `ROOT_SUBVOLUME_PATH` and `ROOT_
 | XIVLauncher says "No secrets provider is installed or configured" | No keyring is running, so it cannot save the password | `sudo pacman -S gnome-keyring`, then log out and in with your password. SDDM unlocks the keyring with it |
 | Links open in Firefox instead of Helium | Firefox is installed and no default browser is set | `xdg-mime default helium.desktop x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml` |
 | The app menu is sorted by name, not by use | Elephant, which builds the list for Walker, has not read `~/.config/elephant/desktopapplications.toml`. It can keep running through a logout | Run `bash post-install.sh userconfig` if the file is missing, then `ml4w-walker restart` |
-| Clicking links in kitty does nothing | kitty 0.50.0, the version Arch ships | Add an `open-actions.conf` that hands links to `xdg-open` |
+| Tab completion says `command not found: comparguments` | zsh was updated while the terminal was open, and the old shell can no longer load its modules | Run `exec zsh` in that terminal, or open a new one |
+| Clicking links in kitty does nothing | Seen with kitty 0.50.0, not checked on later versions | Add an `open-actions.conf` that hands links to `xdg-open` |
 | The Limine menu is gone after a firmware update | The firmware dropped its boot entry | Nothing. The fallback loader boots, and `sudo limine-install` re-registers the entry |
 | `mkinitcpio -P` asks about Limine | The Limine tooling wraps it | Answer yes, or use `sudo limine-update` |
 | Boot stops in emergency mode after the passphrase | The data drive did not open or mount | Log in as root and read `systemctl status systemd-cryptsetup@cryptdata.service`. `cryptsetup open /dev/disk/by-partlabel/cryptdata cryptdata` opens it with the passphrase, then `mount -a` and `systemctl default` continue the boot |
@@ -803,14 +952,23 @@ sudo udevadm control --reload
 
 Unplug the keyboard and plug it back in. `ls -l /dev/input/js*` must now show `c---------`. Quit Steam completely and start it again before trying the game.
 
+**Keyboard settings and disconnects**
+
+[gimmictl](https://github.com/kividiot/gimmictl) sets lighting, profiles and actuation on the GMMK 3 HE from Linux:
+
+```bash
+git clone https://github.com/kividiot/gimmictl
+cd gimmictl/packaging/arch
+makepkg -si
+```
+
+Replug the keyboard afterwards, then run `gimmictl`. If the keyboard stops typing until it is replugged, try the cable it came with first. On this machine a longer USB-A to USB-C cable caused exactly that.
+
 **Deliberately left out**
 
 - Secure Boot. The EFI partition is unencrypted, so the kernel and initramfs could be tampered with by someone with physical access. Closing that takes your own keys with sbctl and Limine's config enrolment.
 - A real backup. Snapshots share a drive with the data they cover, and the two drives do not mirror each other.
 - sched-ext schedulers. `scx-scheds` is in the repos for experiments; the stock scheduler is fine on a single-CCD X3D chip.
-- A gaming kernel. The stock `linux` kernel already carries NTSync and sched-ext, so the gain from a tuned kernel is small. To try one, `sudo pacman -S linux-zen linux-zen-headers` is enough: both are in the official repos, the Limine hook adds the boot entry next to the other two, and the headers let DKMS build ryzen_smu for it.
-
-sshd stays enabled from the install. Run `sudo systemctl disable --now sshd` if you do not want it.
 
 ## Sources
 

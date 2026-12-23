@@ -9,15 +9,16 @@
 #     bash post-install.sh --list         # print the stage names
 #     bash post-install.sh gaming apps    # only the named stages
 #
-# Every stage is safe to run again. Nothing here touches the partition table,
-# the LUKS container or existing files in your home directory.
+# Every stage is safe to run again. Nothing here touches the partition table or
+# the LUKS containers. Files you already have in your home directory are kept;
+# only the default browser (when none is set) and ML4W's blacklist are added to.
 #
 # AUR packages are shown for review before they build (paru's default).
 # Set AUR_NOREVIEW=1 to skip the reviews and all confirmations.
 
 set -euo pipefail
 
-STAGES=(system snapper paru limine graphics desktop audio gaming apps ollama undervolt maintenance userconfig shell summary)
+STAGES=(system snapper paru limine kernel graphics desktop audio gaming apps ollama undervolt maintenance userconfig shell summary)
 
 # Where this script and its files/ folder live.
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -170,7 +171,23 @@ stage_snapper() {
 
     # Home: hourly timeline, for recovering deleted or overwritten files.
     if [[ ! -f /etc/snapper/configs/home ]]; then
-        sudo snapper -c home create-config /home
+        # After a reinstall that kept the data drive, the old home snapshots are
+        # still there, and snapper refuses to create a config on top of them.
+        # Move them aside, let it, then put them back.
+        local old=/home/.snapshots keep=/home/.snapshots.keep
+        [[ ! -d $keep ]] || die "$keep is left from an interrupted run. Move it back to $old by hand, then run this stage again."
+        if [[ -d $old ]]; then
+            sudo mv "$old" "$keep"
+            if ! sudo snapper -c home create-config /home; then
+                sudo mv "$keep" "$old"
+                die "snapper could not create the home config."
+            fi
+            sudo btrfs subvolume delete "$old"
+            sudo mv "$keep" "$old"
+            info "kept the existing home snapshots"
+        else
+            sudo snapper -c home create-config /home
+        fi
     fi
     sudo snapper -c home set-config \
         ALLOW_USERS="$USER" SYNC_ACL=yes \
@@ -240,6 +257,23 @@ EOF
     sudo limine-snapper-sync || warn "limine-snapper-sync reported a problem. Run it again by hand and read the output."
 }
 
+stage_kernel() {
+    # Runs after the limine stage, so the Limine hook writes the boot entry.
+    # The headers let DKMS build ryzen_smu for this kernel too.
+    [[ -f /etc/default/limine ]] || die "/etc/default/limine is missing. Run the limine stage first."
+    pac linux-zen linux-zen-headers
+
+    # The first kernel in the list is the first entry in the boot menu.
+    if ! grep -q '^BOOT_ORDER=' /etc/default/limine; then
+        sudo tee -a /etc/default/limine >/dev/null <<'EOF'
+
+# linux-zen first, then the other kernels, then the snapshots.
+BOOT_ORDER="linux-zen, *, *fallback, Snapshots"
+EOF
+    fi
+    sudo limine-update
+}
+
 stage_graphics() {
     pac mesa lib32-mesa vulkan-radeon lib32-vulkan-radeon \
         vulkan-icd-loader lib32-vulkan-icd-loader \
@@ -285,11 +319,20 @@ stage_gaming() {
 stage_apps() {
     command -v paru >/dev/null || die "paru is missing. Run the paru stage first."
     pac discord neovim ripgrep fd nodejs npm unzip tree-sitter-cli lazygit \
-        fastfetch btop wget jq rsync fuse2
-    aur helium-browser-bin snapmaker-orca-appimage orca-slicer-bin
+        fastfetch btop wget jq rsync fuse2 gimp nmap github-cli
+    aur helium-browser-bin snapmaker-orca-appimage orca-slicer-bin claude-code
 
-    # Without this, links open in Firefox once that is installed.
-    if [[ -f /usr/share/applications/helium.desktop ]]; then
+    # The Spotify package is signed; makepkg needs the key named in its PKGBUILD.
+    if ! gpg --list-keys 5384CE82BA52C83A &>/dev/null; then
+        curl -fsS https://download.spotify.com/debian/pubkey_5384CE82BA52C83A.gpg | gpg --import - \
+            || warn "Could not import Spotify's signing key. Its PKGBUILD names the current one."
+    fi
+    aur spotify
+
+    # Without this, links open in Firefox, which ML4W installs. Skipped when a
+    # default is already set, so a re-run keeps your own choice.
+    if [[ -f /usr/share/applications/helium.desktop ]] \
+        && ! grep -qs '^x-scheme-handler/https=' "$HOME/.config/mimeapps.list"; then
         xdg-mime default helium.desktop x-scheme-handler/http x-scheme-handler/https \
             text/html application/xhtml+xml
     fi
@@ -334,8 +377,9 @@ stage_ollama() {
     pac ollama-rocm rocm-hip-runtime rocminfo
 
     # A fresh subvolume belongs to root; the service runs as the ollama user.
+    # Recursive, because models kept through a reinstall carry the old user ID.
     if [[ $(stat -c %U "$models") != ollama ]]; then
-        sudo chown ollama:ollama "$models"
+        sudo chown -R ollama:ollama "$models"
     fi
     sudo systemctl enable --now ollama.service
 }
