@@ -746,7 +746,7 @@ headsetcontrol -s 64              # sidetone, 0 to 128
 headsetcontrol -i 30              # power off after 30 idle minutes
 ```
 
-Firmware updates and custom EQ curves still need Audeze HQ. Use the phone app over Bluetooth for those.
+HeadsetControl also lists a custom 10-band EQ (`headsetcontrol -e`), not tried here yet. Firmware updates need Audeze HQ on Windows or macOS; neither Linux nor the phone app can install them.
 
 **Bluetooth**
 
@@ -924,6 +924,7 @@ If the snapshot paths are detected wrongly, set `ROOT_SUBVOLUME_PATH` and `ROOT_
 | Links open in Firefox instead of Helium | Firefox is installed and no default browser is set | `xdg-mime default helium.desktop x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml` |
 | The app menu is sorted by name, not by use | Elephant, which builds the list for Walker, has not read `~/.config/elephant/desktopapplications.toml`. It can keep running through a logout | Run `bash post-install.sh userconfig` if the file is missing, then `ml4w-walker restart` |
 | Tab completion says `command not found: comparguments` | zsh was updated while the terminal was open, and the old shell can no longer load its modules | Run `exec zsh` in that terminal, or open a new one |
+| `headsetcontrol -b` says `BATTERY_UNAVAILABLE` although the Maxwell plays sound | The dongle's control link is stuck. Sound does not depend on it | Turn the headset off, unplug the dongle for 10 seconds, plug it straight into the computer, turn the headset on and wait a minute |
 | Clicking links in kitty does nothing | Seen with kitty 0.50.0, not checked on later versions | Add an `open-actions.conf` that hands links to `xdg-open` |
 | The Limine menu is gone after a firmware update | The firmware dropped its boot entry | Nothing. The fallback loader boots, and `sudo limine-install` re-registers the entry |
 | `mkinitcpio -P` asks about Limine | The Limine tooling wraps it | Answer yes, or use `sudo limine-update` |
