@@ -4,7 +4,7 @@ Runbook and post-install script for a gaming desktop on vanilla Arch Linux.
 
 - **Hardware:** Ryzen 7 5700X3D, 32 GB DDR4 3200 CL14, Radeon RX 9070 XT, 250 GB and 2 TB NVMe, 4K 165 Hz OLED
 - **Compared with the installed system on:** 2026-12-23
-- **Status:** installed on this hardware on 2026-11-19, and the post-install script ran to the end. Later additions have not been through a full install: the `kernel` stage, the extra apps and [the reinstall path](#reinstall-the-system-keep-the-data). See [Checks and known gotchas](#checks-and-known-gotchas).
+- **Status:** installed on this hardware on 2026-11-19, and the post-install script ran to the end. Later additions have not been through a full install: the `kernel` stage, the extra apps, the FFXIV entry with FSR 4 and [the reinstall path](#reinstall-the-system-keep-the-data). See [Checks and known gotchas](#checks-and-known-gotchas).
 
 ## What you are building
 
@@ -359,7 +359,7 @@ It asks for your sudo password once. Every stage can be run again, and single st
 | `ollama` | Ollama with the ROCm backend, the ROCm HIP runtime and `rocminfo`, service started. Creates and mounts `@ollama` if Phase 1 did not |
 | `undervolt` | ryzen_smu kernel module through DKMS, the `ryzen-undervolt` tool and a service that applies the Curve Optimizer offset at boot |
 | `maintenance` | Mirror refresh, package cache cleanup, monthly btrfs scrub, fwupd, arch-update |
-| `userconfig` | Hyprland display and gaming snippet, MangoHud config, app menu sorted by use |
+| `userconfig` | Hyprland display and gaming snippet, MangoHud config, app menu sorted by use, FFXIV entry with FSR 4 |
 | `shell` | zsh, oh-my-zsh with the plugins ML4W loads, powerlevel10k. The prompt and the login shell follow when it runs again in Phase 5 |
 | `summary` | Health checks and a list of any AUR package that failed |
 
@@ -432,7 +432,7 @@ Unlock and mount the top-level subvolume, move `@` aside, and snapshot the wante
 
 ## Phase 5: Desktop and rice
 
-The rice is a stock install of the ML4W dotfiles. Nothing is copied from another machine. The post-install script adds three things on top: the display and gaming snippet, an app menu sorted by use, and powerlevel10k as the zsh prompt.
+The rice is a stock install of the ML4W dotfiles. Nothing is copied from another machine. The post-install script adds four things on top: the display and gaming snippet, an app menu sorted by use, a menu entry for FFXIV with FSR 4, and powerlevel10k as the zsh prompt.
 
 **Install the dotfiles**
 
@@ -663,6 +663,31 @@ PROTONPATH=GE-Proton umu-run ~/Downloads/setup.exe
 ```
 
 umu downloads the current GE-Proton on first use and keeps its prefixes under `~/Games/umu`.
+
+**FSR 4 in FFXIV**
+
+FFXIV has FSR 1 and DLSS built in, so `PROTON_FSR4_UPGRADE` alone does nothing for it. [OptiScaler](https://github.com/optiscaler/OptiScaler) can catch the game's DLSS calls and run FSR 4 instead, and GE-Proton can download and load it.
+
+> [!WARNING]
+> Square Enix forbids third-party tools, and OptiScaler itself says not to use it in multiplayer games. Use it at your own risk.
+
+The post-install script adds a second menu entry, **XIVLauncher (FSR 4)**, that runs [`files/xivlauncher-fsr4`](files/xivlauncher-fsr4). The normal entry starts the game without OptiScaler.
+
+1. In XIVLauncher's settings, switch from Wine to Proton and pick GE-Proton. Proton uses a prefix of its own, so the old Wine prefix stays as it was.
+2. Set the DLL overrides to `d3d12,d3d12core=n,b`. FSR 4 runs on DirectX 12, and without this Wine loads its own basic version. In `~/.xlcore/launcher.ini`, with the launcher closed, the lines are:
+
+   ```ini
+   RB_WineStartupType=Proton
+   RB_ProtonVersion=Proton-GE Latest
+   WineDLLOverrides=d3d12,d3d12core=n,b
+   ```
+
+   `RB_ProtonVersion` is the name of the folder in `~/.local/share/Steam/compatibilitytools.d`.
+3. Start the game once from the normal entry, then quit the game and the launcher.
+4. Start **XIVLauncher (FSR 4)** and log in with a character. In the graphics settings, choose DLSS as the upscaler and turn dynamic resolution off. Quit, and start again from the same entry.
+5. Press F12 in the world. OptiScaler's menu should say `FSR 4.1.2` or newer, and `2560x1440 -> 3840x2160` at the bottom. Do not open the menu before the character is in the world, since that can lock the game to full resolution. The character screen always runs at full resolution.
+
+The script renders at 67% and writes its settings again at every start, so change them in `~/.local/bin/xivlauncher-fsr4`, not in the menu. Before playing from the normal entry, set the upscaler back to FSR.
 
 **What will not run**
 
@@ -921,6 +946,8 @@ If the snapshot paths are detected wrongly, set `ROOT_SUBVOLUME_PATH` and `ROOT_
 | Brightness flicker in dark scenes while a game runs | VRR on an OLED panel with an unsteady frame rate | Cap the frame rate in MangoHud, or set `misc.vrr` to `0` for that session |
 | XIVLauncher says "No secrets provider is installed or configured" | No keyring is running, so it cannot save the password | `sudo pacman -S gnome-keyring`, then log out and in with your password. SDDM unlocks the keyring with it |
 | FFXIV pauses while you are on another workspace, so a chocobo ride stops | Hyprland draws hidden windows about once a second, and the game waits for each frame | Add `hl.window_rule({ name = "ffxiv-hidden", match = { class = "ffxiv_dx11.exe" }, render_unfocused = true })` to `~/.config/gaming/hyprland.lua`, then run `hyprctl reload`. New installs have it. The game then runs at 15 fps while hidden |
+| FFXIV does not offer DLSS, and F12 does nothing | OptiScaler did not load | Start from **XIVLauncher (FSR 4)**, not the normal entry, and read `~/.xlcore/logs/fsr4-setup.log` |
+| OptiScaler's menu in FFXIV says FSR 2.2.1 instead of FSR 4 | It could not create a DirectX 12 device, and fell back | Set the DLL overrides to `d3d12,d3d12core=n,b` in XIVLauncher and restart the game |
 | Links open in Firefox instead of Helium | Firefox is installed and no default browser is set | `xdg-mime default helium.desktop x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml` |
 | The app menu is sorted by name, not by use | Elephant, which builds the list for Walker, has not read `~/.config/elephant/desktopapplications.toml`. It can keep running through a logout | Run `bash post-install.sh userconfig` if the file is missing, then `ml4w-walker restart` |
 | Tab completion says `command not found: comparguments` | zsh was updated while the terminal was open, and the old shell can no longer load its modules | Run `exec zsh` in that terminal, or open a new one |
@@ -980,6 +1007,7 @@ Replug the keyboard afterwards, then run `gimmictl`. If the keyboard stops typin
 - [limine-snapper-sync README](https://gitlab.com/Zesko/limine-snapper-sync/-/blob/master/README.md) and [limine-entry-tool README](https://gitlab.com/Zesko/limine-entry-tool/-/blob/master/README.md)
 - Hyprland 0.57 wiki: [monitor colors and HDR](https://wiki.hypr.land/0.57.0/configuring/core/monitors/colors/), [tearing](https://wiki.hypr.land/0.57.0/configuring/extra/tearing/), [config options](https://wiki.hypr.land/0.57.0/configuring/core/config-options/)
 - [GE-Proton README](https://github.com/GloriousEggroll/proton-ge-custom): HDR, NTSync and FSR 4 options
+- OptiScaler wiki: [Final Fantasy XIV](https://github.com/optiscaler/OptiScaler/wiki/Final-Fantasy-XIV-Dawntrail) and [FSR 4 compatibility](https://github.com/optiscaler/OptiScaler/wiki/FSR4-Compatibility-List)
 - [ML4W dotfiles README](https://github.com/mylinuxforwork/dotfiles)
 - [powerlevel10k README](https://github.com/romkatv/powerlevel10k) and [oh-my-zsh README](https://github.com/ohmyzsh/ohmyzsh)
 - [HeadsetControl README](https://github.com/Sapd/HeadsetControl)

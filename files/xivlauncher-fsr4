@@ -1,0 +1,66 @@
+#!/bin/sh
+#
+# xivlauncher-fsr4 - start XIVLauncher-RB with OptiScaler and FSR 4 for FFXIV.
+#
+# Needs these in XIVLauncher (see the runbook, Gaming stack, "FSR 4 in FFXIV"):
+# Proton instead of Wine, a GE-Proton version, and the DLL overrides
+# d3d12,d3d12core=n,b. The normal XIVLauncher entry starts without any of this.
+
+xl=$HOME/.xlcore
+ini=$xl/launcher.ini
+logs=$xl/logs
+prefix=$xl/protonprefix
+
+fail() {
+    echo "xivlauncher-fsr4: $1" >&2
+    notify-send -u critical "FFXIV FSR 4" "$1"
+    exit 1
+}
+
+[ -f "$ini" ] || fail "Start the normal XIVLauncher once first."
+grep -q '^RB_WineStartupType=Proton' "$ini" || fail "Set XIVLauncher to use Proton first."
+grep -q '^WineDLLOverrides=.*d3d12,d3d12core=n' "$ini" ||
+    fail "Add the DLL overrides d3d12,d3d12core=n,b in XIVLauncher first."
+proton=$HOME/.steam/steam/compatibilitytools.d/$(sed -n 's/^RB_ProtonVersion=//p' "$ini")
+[ -f "$proton/proton" ] || fail "Cannot find the Proton version XIVLauncher is set to: $proton"
+[ -d "$prefix/drive_c" ] || fail "Start the game once from the normal XIVLauncher first."
+
+export PROTON_USE_OPTISCALER=1
+export PROTON_OPTISCALER_NAME=winmm.dll   # FFXIV crashes with the default, dxgi.dll
+export PROTON_FSR4_UPGRADE=1
+
+# Written to OptiScaler.ini at every start, so these win over the menu's "Save Settings".
+# UpscaleRatioOverrideValue: 1.5 = 67% (Quality), 1.7 = 59% (Balanced), 2.0 = 50% (Performance)
+c="ProcessFilter.TargetProcessName=ffxiv_dx11.exe"
+c="$c;Upscalers.Dx11Upscaler=fsr31_12"
+c="$c;UpscaleRatio.UpscaleRatioOverrideEnabled=true"
+c="$c;UpscaleRatio.UpscaleRatioOverrideValue=1.5"
+c="$c;DRS.DrsMinOverrideEnabled=true"
+c="$c;DRS.DrsMaxOverrideEnabled=true"
+# Menu on F12 (0x7B), since a 75% keyboard has no Insert key. The FPS and frame
+# generation hotkeys (Page Up, Page Down, End) are off.
+c="$c;Menu.ShortcutKey=0x7B;Menu.FpsShortcutKey=-1"
+c="$c;Menu.FpsCycleShortcutKey=-1;Menu.FGShortcutKey=-1"
+# For troubleshooting: set both to true. The log is ~/.xlcore/logs/OptiScaler.log.
+c="$c;FSR.Fsr4EnableWatermark=false"
+c="$c;Log.LogToFile=false;Log.LogLevel=2"
+c="$c;Log.LogFileName=Z:$(printf %s "$logs/OptiScaler.log" | tr / '\\')"
+export PROTON_OPTISCALER_CONFIG="$c"
+
+# XIVLauncher starts the game with Proton's "runinprefix", and GE-Proton skips its
+# OptiScaler setup for that. Run the setup here first, with the verb that does it.
+opti=$prefix/drive_c/windows/system32/umu/OptiScaler.ini
+mkdir -p "$logs"
+touch "$logs/fsr4-setup.stamp"
+WINEPREFIX="$prefix" PROTONPATH="$proton" GAMEID=umu-default PROTON_DISABLE_NVAPI=1 \
+    PROTON_VERB=waitforexitandrun timeout 180 umu-run cmd.exe /c exit \
+    >"$logs/fsr4-setup.log" 2>&1
+if [ ! -f "$opti" ] || [ "$opti" -ot "$logs/fsr4-setup.stamp" ]; then
+    fail "OptiScaler setup failed, see $logs/fsr4-setup.log"
+fi
+
+# What GE-Proton sets itself after that setup: Wine loads OptiScaler as this DLL.
+export WINE_OPTISCALER_NAME="$PROTON_OPTISCALER_NAME"
+export FSR4_UPGRADE=0 MLFG_UPGRADE=0
+
+exec /usr/bin/xivlauncher-rb "$@"

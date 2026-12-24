@@ -549,6 +549,31 @@ history_when_empty = true
 EOF
         info "wrote $elephant_apps"
     fi
+
+    # Menu entry that starts FFXIV with OptiScaler and FSR 4. It does nothing
+    # until XIVLauncher is set up for it (runbook, Gaming stack).
+    local fsr4=$HOME/.local/bin/xivlauncher-fsr4
+    local fsr4_entry=$HOME/.local/share/applications/XIVLauncher-FSR4.desktop
+    if [[ ! -f $fsr4 ]]; then
+        [[ -f $SCRIPT_DIR/files/xivlauncher-fsr4 ]] || die "files/xivlauncher-fsr4 is missing. Run post-install.sh from a full clone of the repository."
+        install -Dm755 "$SCRIPT_DIR/files/xivlauncher-fsr4" "$fsr4"
+        info "wrote $fsr4"
+    fi
+    if [[ ! -f $fsr4_entry ]]; then
+        mkdir -p "$(dirname "$fsr4_entry")"
+        cat >"$fsr4_entry" <<EOF
+[Desktop Entry]
+Name=XIVLauncher (FSR 4)
+Comment=Final Fantasy XIV with OptiScaler and FSR 4
+Exec=$fsr4
+Icon=xivlauncher-rb
+Terminal=false
+Type=Application
+Categories=Game;
+StartupWMClass=XIVLauncher.Core
+EOF
+        info "wrote $fsr4_entry"
+    fi
 }
 
 stage_shell() {
