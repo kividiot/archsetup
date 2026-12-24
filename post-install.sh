@@ -501,6 +501,11 @@ hl.config({
 -- Tearing for one game that wants the lowest latency above 165 fps.
 -- Find the class with `hyprctl clients`.
 -- hl.window_rule({ match = { class = "cs2" }, immediate = true })
+
+-- Hyprland draws windows on hidden workspaces about once a second, and FFXIV waits
+-- for each frame, so chocobo rides stall. This keeps it running at 15 fps instead
+-- (misc.render_unfocused_fps).
+hl.window_rule({ name = "ffxiv-hidden", match = { class = "ffxiv_dx11.exe" }, render_unfocused = true })
 EOF
         info "wrote $hypr_gaming"
     fi
